@@ -27,7 +27,11 @@ GLVis is built in serial mode when \$DEV/glvis exists):
       --no-miniapps   skip the miniapps
       --no-tests      skip the unit tests
       --no-glvis      serial mode: do not build GLVis
-  -g, --debug         Debug build type (default: Release)
+  -g, --debug         Debug build type
+      --release       Release build type
+                      (default: the profile's for a parallel build,
+                      Debug for STACK_PROFILE=debug and Release for opt;
+                      Release for the shared serial build)
   -k, --keep          keep the existing build directory (incremental build)
   -n, --dry-run       print the resolved configuration and the cmake
                       command, build nothing
@@ -45,7 +49,7 @@ BUILD_EXAMPLES=1
 BUILD_MINIAPPS=1
 BUILD_TESTS=1
 BUILD_GLVIS=1
-BUILD_TYPE=Release
+BUILD_TYPE=
 KEEP=0
 DRY_RUN=0
 EXTRA_ARGS=()
@@ -85,6 +89,7 @@ while [[ $# -gt 0 ]]; do
         --no-tests)     BUILD_TESTS=0 ;;
         --no-glvis)     BUILD_GLVIS=0 ;;
         -g|--debug)     BUILD_TYPE=Debug ;;
+        --release)      BUILD_TYPE=Release ;;
         -k|--keep)      KEEP=1 ;;
         -n|--dry-run)   DRY_RUN=1 ;;
         -h|--help)      usage; exit 0 ;;
@@ -93,6 +98,13 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+
+# Build type: -g / --release, else the profile's for the parallel stack
+# (STACK_PROFILE debug -> Debug, opt -> Release; common.sh). The serial
+# build is shared by the profiles and defaults to Release.
+if [[ -z $BUILD_TYPE ]]; then
+    if [[ $MODE == parallel ]]; then BUILD_TYPE=$STACK_BUILD_TYPE; else BUILD_TYPE=Release; fi
+fi
 
 if [[ $DRY_RUN -eq 0 ]]; then
     if [[ ! -d $DEV/mfem ]]; then

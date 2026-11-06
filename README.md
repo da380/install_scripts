@@ -18,7 +18,7 @@ $DEV/
   glvis/                 GLVis source (optional)
   glvis_build/           GLVis build tree
   gmsh/                  Gmsh source (optional)
-  AdGIA/                 project source; builds in build_serial/ and build_parallel/
+  AdGIA/                 project source; builds in build_serial/, build_parallel/ (debug), build_parallel_opt/ (opt)
   mfemElasticity/        project source; builds likewise
 ```
 
@@ -62,6 +62,49 @@ command — and exit without building anything. `petsc-configure.py -n`
 likewise prints the configure options and exits; without `-n` it prints
 them before configuring.
 
+## Build profiles: `STACK_PROFILE=debug|opt`
+
+The parallel stack (PETSc's MPICH + hypre + metis/parmetis, and the
+parallel MFEM on top) comes in two profiles, side by side:
+
+| | `debug` (default) | `opt` |
+|---|---|---|
+| PETSc | `--with-debugging`, `-g -O` | `--with-debugging=0`, `-O3 -march=native` |
+| MPICH device | `ch3:sock` (TCP, even within a node) + debug code | `ch3:nemesis` (shared memory) |
+| hypre | `-g -O1` | `-O3 -march=native` |
+| PETSc install | `$DEV/petsc-install` | `$DEV/petsc-opt-install` |
+| PETSc arch | `arch-debug` | `arch-opt` |
+| parallel MFEM | `$DEV/mfem_parallel_build` | `$DEV/mfem_parallel_opt_build` |
+
+PETSc chooses the MPICH device from its debugging flag, so a debug
+stack is slow for anything communication- or AMG-heavy: use `opt` for
+benchmarks and timings, `debug` for gdb/valgrind through MPI and hypre.
+Select it with `export STACK_PROFILE=opt` (shell or `local.env`; a
+`local.env` default written as `export STACK_PROFILE=${STACK_PROFILE:-opt}`
+still lets a single command choose, e.g. `STACK_PROFILE=debug
+./build_adgia.sh parallel`); `petsc-configure.py` also takes `--opt` /
+`--debug`. The serial MFEM does not depend on PETSc and is shared.
+
+The profile also sets the CMake build type of the parallel MFEM and the
+projects' parallel builds: Debug for `debug` (MFEM's `MFEM_DEBUG`
+assertions on), Release for `opt`; `-g` / `--release` on
+`build_mfem.sh` and `build_*.sh` override it. The shared serial builds
+default to Release.
+
+The two profiles' project builds live side by side too: the parallel
+build goes to `<project>/build_parallel/` (debug) or
+`<project>/build_parallel_opt/` (opt), each against its own MFEM and
+PETSc; the serial build (`build_serial/`) is shared. Set
+`PROJECT_BUILD_DIR=<dir>` to build somewhere else.
+
+## An old system CMake: `install_cmake.sh`
+
+AdGIA needs CMake ≥ 3.26. Where the system CMake is older and cannot be
+upgraded, `./install_cmake.sh` puts a recent CMake and Ninja (pip
+wheels) in a venv at `$DEV/tools/cmake-venv`; `common.sh` then puts its
+`bin/` first on the PATH of every build script automatically. For an
+interactive shell, add it to `PATH` yourself.
+
 ## Using these scripts on another machine
 
 All paths and compilers are defaults in `common.sh`, overridable from
@@ -74,7 +117,7 @@ export MPICC=mpicc MPICXX=mpicxx   # e.g. use the cluster's MPI instead
 ./build_mfem.sh parallel
 ```
 
-Overridables: `DEV`, `PETSC_INSTALL`, `SERIAL_CC`, `SERIAL_CXX`,
+Overridables: `DEV`, `STACK_PROFILE`, `PETSC_INSTALL`, `PETSC_ARCH`, `SERIAL_CC`, `SERIAL_CXX`,
 `MPICC`, `MPICXX`, `MFEM_SERIAL_BUILD`, `MFEM_PARALLEL_BUILD`.
 `petsc-configure.py` honours `DEV`, `PETSC_INSTALL` and
 `PETSC_EXTRA_OPTIONS` too. For persistent per-machine settings, use

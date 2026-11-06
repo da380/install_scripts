@@ -9,6 +9,11 @@
 # <project> is the directory name under $DEV. The serial build uses
 # $SERIAL_CC/$SERIAL_CXX and $MFEM_SERIAL_BUILD; the parallel build uses
 # the MPI wrappers and $MFEM_PARALLEL_BUILD (see build_mfem.sh).
+#
+# Build directories: <project>/build_serial (shared by the profiles), and
+# per STACK_PROFILE <project>/build_parallel (debug) or
+# <project>/build_parallel_opt (opt), so the two parallel stacks' builds
+# live side by side. PROJECT_BUILD_DIR=<dir> overrides the directory.
 # build_adgia.sh and build_elasticity.sh are thin wrappers that pick the
 # project, and build_*_serial.sh / build_*_parallel.sh also pick the mode.
 
@@ -28,7 +33,11 @@ for the parallel build — they are MPI-only — and off for the serial one):
       --no-examples   skip the examples
       --no-tests      skip the tests
       --no-benchmarks skip the benchmarks (parallel mode)
-  -g, --debug         Debug build type (default: Release)
+  -g, --debug         Debug build type
+      --release       Release build type
+                      (default: the profile's for a parallel build,
+                      Debug for STACK_PROFILE=debug and Release for opt;
+                      Release for the shared serial build)
   -k, --keep          keep the existing build directory (incremental build)
   -r, --run-tests     run ctest after a successful build
   -p, --poetry-install  make or update the project's poetry environment
@@ -65,7 +74,7 @@ NJOBS=$(nproc)
 BUILD_EXAMPLES=ON
 BUILD_TESTS=ON
 BUILD_DOCS=OFF
-BUILD_TYPE=Release
+BUILD_TYPE=
 KEEP=0
 RUN_TESTS=0
 POETRY_INSTALL=0
@@ -88,7 +97,7 @@ case $MODE in
         USE_MPI=OFF
         BUILD_BENCHMARKS=OFF
         MFEM_DIR=$MFEM_SERIAL_BUILD
-        BUILD_DIR=$PROJECT_DIR/build_serial
+        BUILD_DIR=${PROJECT_BUILD_DIR:-$PROJECT_DIR/build_serial}
         C_COMPILER=$SERIAL_CC
         CXX_COMPILER=$SERIAL_CXX
         ;;
@@ -96,7 +105,7 @@ case $MODE in
         USE_MPI=ON
         BUILD_BENCHMARKS=ON
         MFEM_DIR=$MFEM_PARALLEL_BUILD
-        BUILD_DIR=$PROJECT_DIR/build_parallel
+        BUILD_DIR=${PROJECT_BUILD_DIR:-$PROJECT_DIR/build_parallel${STACK_BUILD_SUFFIX}}
         C_COMPILER=$MPICC
         CXX_COMPILER=$MPICXX
         ;;
@@ -113,6 +122,7 @@ while [[ $# -gt 0 ]]; do
         --no-tests)     BUILD_TESTS=OFF ;;
         --no-benchmarks) BUILD_BENCHMARKS=OFF ;;
         -g|--debug)     BUILD_TYPE=Debug ;;
+        --release)      BUILD_TYPE=Release ;;
         -k|--keep)      KEEP=1 ;;
         -r|--run-tests) RUN_TESTS=1 ;;
         -p|--poetry-install) POETRY_INSTALL=1 ;;
@@ -125,6 +135,13 @@ while [[ $# -gt 0 ]]; do
     esac
     shift
 done
+
+# Build type: -g / --release, else the profile's for the parallel stack
+# (STACK_PROFILE debug -> Debug, opt -> Release; common.sh). The serial
+# build is shared by the profiles and defaults to Release.
+if [[ -z $BUILD_TYPE ]]; then
+    if [[ $MODE == parallel ]]; then BUILD_TYPE=$STACK_BUILD_TYPE; else BUILD_TYPE=Release; fi
+fi
 
 if [[ $DRY_RUN -eq 0 ]]; then
     if [[ ! -d $PROJECT_DIR ]]; then

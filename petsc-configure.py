@@ -18,7 +18,19 @@ import shlex
 import sys
 
 dev = os.environ.get('DEV', os.path.join(os.environ['HOME'], 'dev'))
-petsc_install = os.environ.get('PETSC_INSTALL', os.path.join(dev, 'petsc-install'))
+
+# Build profile, as in common.sh: 'debug' (the historical default) or
+# 'opt'. --opt / --debug on the command line override STACK_PROFILE.
+profile = os.environ.get('STACK_PROFILE', 'debug')
+for flag, value in (('--opt', 'opt'), ('--debug', 'debug')):
+  if flag in sys.argv:
+    sys.argv.remove(flag)
+    profile = value
+if profile not in ('debug', 'opt'):
+  sys.exit("error: STACK_PROFILE must be 'debug' or 'opt', got %r" % profile)
+
+default_install = 'petsc-install' if profile == 'debug' else 'petsc-opt-install'
+petsc_install = os.environ.get('PETSC_INSTALL', os.path.join(dev, default_install))
 
 # Additional configure options without editing this script: a space-
 # separated list in PETSC_EXTRA_OPTIONS (shell quoting for options that
@@ -45,8 +57,6 @@ configure_options = [
   # downloaded packages, which it would otherwise reject as hard errors.
   'CFLAGS+=-Wno-implicit-function-declaration -Wno-incompatible-pointer-types -Wno-implicit-int',
 
-  'COPTFLAGS=-g -O',
-  'CXXOPTFLAGS=-g -O',
   '--with-single-library=0',
 
   # --- THE CORE PARALLEL MFEM DEPENDENCIES ---
@@ -57,6 +67,35 @@ configure_options = [
 
   '--with-strict-petscerrorcode',
 ]
+
+# The profile. With debugging on, PETSc's downloaded MPICH uses the
+# ch3:sock device (TCP even within a node) plus its debug code, and
+# hypre is built at -O1; with debugging off, MPICH gets ch3:nemesis
+# (shared memory) and everything is optimised. -march=native: the
+# stack is built per machine, never copied between them.
+if profile == 'debug':
+  configure_options += [
+    'COPTFLAGS=-g -O',
+    'CXXOPTFLAGS=-g -O',
+  ]
+else:
+  configure_options += [
+    '--with-debugging=0',
+    'COPTFLAGS=-O3 -march=native',
+    'CXXOPTFLAGS=-O3 -march=native',
+    'FOPTFLAGS=-O3 -march=native',
+  ]
+
+# The build arch inside the source tree. Passed explicitly: without it,
+# PETSc names the arch after the calling script ('petsc-configure') and
+# ignores PETSC_ARCH from the environment, so a following
+# 'make PETSC_ARCH=...' looks in the wrong directory.
+configure_options.append('PETSC_ARCH=' + os.environ.get('PETSC_ARCH', 'arch-' + profile))
+
+# Job count for building the downloaded packages and PETSc itself
+# (PETSc otherwise picks one from the core count and load).
+if os.environ.get('MAKE_NP'):
+  configure_options.append('--with-make-np=' + os.environ['MAKE_NP'])
 
 # Optional I/O packages: nothing in the current MFEM builds uses these
 # (MFEM_USE_NETCDF / MFEM_USE_GSLIB are off), so they are left out to
@@ -75,7 +114,7 @@ if __name__ == '__main__':
       sys.argv.remove(flag)
       show_only = True
 
-  print('PETSc configure options (install prefix: %s):' % petsc_install)
+  print('PETSc configure options (profile %s, install prefix: %s):' % (profile, petsc_install))
   for opt in configure_options:
     marker = '  [PETSC_EXTRA_OPTIONS]' if opt in extra_options else ''
     print('  ' + opt + marker)

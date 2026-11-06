@@ -67,10 +67,11 @@ done
 # PETSc source tree and build arch. PETSc configure picks PETSC_ARCH up
 # from the environment, so make can use the same value afterwards.
 export PETSC_DIR=$DEV/petsc
-export PETSC_ARCH=${PETSC_ARCH:-arch-build}
+export PETSC_ARCH   # per profile, from common.sh
 # petsc-configure.py reads these from the environment (it cannot source
 # local.env itself).
-export DEV PETSC_INSTALL
+export DEV PETSC_INSTALL STACK_PROFILE
+export MAKE_NP=$NJOBS
 
 STAGES=()
 [[ $DO_PETSC -eq 1 ]] && STAGES+=("petsc")
@@ -81,6 +82,7 @@ echo "========================================================"
 echo " Full stack build"
 echo " stages: ${STAGES[*]:-none}"
 echo " DEV: $DEV"
+echo " profile: $STACK_PROFILE"
 echo " PETSc: source $PETSC_DIR ($PETSC_ARCH), install $PETSC_INSTALL"
 echo " serial compilers: $SERIAL_CC / $SERIAL_CXX"
 echo " MPI compilers: $MPICC / $MPICXX"
@@ -124,7 +126,7 @@ if [[ $DO_PETSC -eq 1 ]]; then
     (
         cd "$PETSC_DIR"
         "$SCRIPT_DIR/petsc-configure.py"
-        make all
+        make all MAKE_NP="$NJOBS"
         make install
     )
 fi
