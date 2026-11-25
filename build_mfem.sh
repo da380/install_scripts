@@ -10,6 +10,7 @@
 # the PETSc install together with its hypre and metis; MFEM's own PETSc
 # interface is not enabled (PETSc is used purely as a dependency
 # provider here).
+# The patches in patches/mfem are applied to the source first.
 # mfem_serial.sh and mfem_parallel.sh are thin wrappers that pick the mode.
 
 set -euo pipefail
@@ -141,6 +142,23 @@ if [[ $DRY_RUN -eq 1 ]]; then
     echo "(dry run: nothing built)"
     exit 0
 fi
+
+# Local patches to the MFEM source (patches/mfem/*.patch, README.md):
+# each is applied to $DEV/mfem unless it is there already.
+PATCH_DIR=$(dirname "$(readlink -f "$0")")/patches/mfem
+for patch in "$PATCH_DIR"/*.patch; do
+    [[ -e $patch ]] || continue
+    if git -C "$DEV/mfem" apply --reverse --check "$patch" 2>/dev/null; then
+        echo "patch $(basename "$patch"): already applied"
+    elif git -C "$DEV/mfem" apply --check "$patch" 2>/dev/null; then
+        git -C "$DEV/mfem" apply "$patch"
+        echo "patch $(basename "$patch"): applied"
+    else
+        echo "error: $(basename "$patch") does not apply to $DEV/mfem." >&2
+        echo "       If MFEM now has the fix, remove the patch from $PATCH_DIR." >&2
+        exit 1
+    fi
+done
 
 if [[ $KEEP -eq 0 ]]; then
     rm -rf "$BUILD_DIR"

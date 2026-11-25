@@ -1,0 +1,78 @@
+diff --git a/mesh/submesh/psubmesh.cpp b/mesh/submesh/psubmesh.cpp
+index e512232..39903b0 100644
+--- a/mesh/submesh/psubmesh.cpp
++++ b/mesh/submesh/psubmesh.cpp
+@@ -16,6 +16,7 @@
+ #include <iostream>
+ #include <unordered_set>
+ #include <algorithm>
++#include <vector>
+ #include "psubmesh.hpp"
+ #include "pncsubmesh.hpp"
+ #include "submesh_utils.hpp"
+@@ -266,6 +267,65 @@ ParSubMesh::ParSubMesh(const ParMesh &parent, SubMesh::From from,
+       BuildSharedFacesMapping(nstrias, rht, nsquads, rhq);
+    }
+ 
++   // The shared vertices and edges of a group were appended above in the
++   // order of the parent's groups as this rank numbers them. Entities from
++   // several groups of the parent can join one group of the SubMesh (those
++   // of a parent group some of whose ranks hold no element of the SubMesh
++   // about them), and the ranks of that group need not number the parent's
++   // groups in the same order. Order each group's entities by the set of
++   // ranks of the parent group they come from, which every rank agrees on,
++   // keeping the parent's order within a parent group.
++   {
++      std::vector<std::vector<int>> key(parent_.GetNGroups());
++      for (int g = 1; g < parent_.GetNGroups(); g++)
++      {
++         const int group_sz = parent_.gtopo.GetGroupSize(g);
++         const int *group_lproc = parent_.gtopo.GetGroup(g);
++         for (int i = 0; i < group_sz; i++)
++         {
++            key[g].push_back(parent_.gtopo.GetNeighborRank(group_lproc[i]));
++         }
++         std::sort(key[g].begin(), key[g].end());
++      }
++
++      Array<int> svert_pgroup, sedge_pgroup;
++      for (int g = 1, sv = 0; g < parent_.GetNGroups(); g++)
++      {
++         for (int gv = 0; gv < parent_.GroupNVertices(g); gv++, sv++)
++         {
++            const int plvtx = parent_.GroupVertex(g, gv);
++            if (parent_to_submesh_vertex_ids_[plvtx] != -1 && rhvtx[sv] != -1)
++            {
++               svert_pgroup.Append(g);
++            }
++         }
++      }
++      for (int g = 1, se = 0; g < parent_.GetNGroups(); g++)
++      {
++         for (int ge = 0; ge < parent_.GroupNEdges(g); ge++, se++)
++         {
++            const int ple = parent_.GroupEdge(g, ge);
++            if (parent_to_submesh_edge_ids_[ple] != -1 && rhe[se] != -1)
++            {
++               sedge_pgroup.Append(g);
++            }
++         }
++      }
++
++      auto order_rows = [&key](Table &group, const Array<int> &pgroup)
++      {
++         for (int r = 0; r < group.Size(); r++)
++         {
++            int *row = group.GetRow(r);
++            std::stable_sort(row, row + group.RowSize(r),
++                             [&](int a, int b)
++            { return key[pgroup[a]] < key[pgroup[b]]; });
++         }
++      };
++      order_rows(group_svert, svert_pgroup);
++      order_rows(group_sedge, sedge_pgroup);
++   }
++
+    ExchangeFaceNbrData();
+ 
+    SubMeshUtils::AddBoundaryElements(*this,

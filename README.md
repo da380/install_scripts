@@ -205,5 +205,14 @@ How it works:
   builds don't enable the corresponding `MFEM_USE_*` options.
 - `build_*.sh` wipe the build directory by default; pass `-k`/`--keep`
   for an incremental build.
+- `patches/mfem/*.patch` are local patches to MFEM. `build_mfem.sh`
+  applies each to `$DEV/mfem` before it configures, unless it is there
+  already, and stops if one no longer applies; the clone then shows the
+  change as an uncommitted diff. A patch is removed from the directory
+  when the MFEM in use has the fix. Now:
+  `psubmesh-shared-entity-order.patch`, which makes the ranks of a
+  `ParSubMesh` hold their shared vertices and edges in one order (without
+  it the spaces on a SubMesh of part of a mesh read from parts can be
+  wrong on some partitions).
 - Laptop-specific: `eduroam.sh` (Cambridge eduroam via nmcli; prompts
   for the username and token, never store them in the file).
