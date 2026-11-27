@@ -11,9 +11,9 @@
 # the MPI wrappers and $MFEM_PARALLEL_BUILD (see build_mfem.sh).
 #
 # Build directories: <project>/build_serial (shared by the profiles), and
-# per STACK_PROFILE <project>/build_parallel (debug) or
-# <project>/build_parallel_opt (opt), so the two parallel stacks' builds
-# live side by side. PROJECT_BUILD_DIR=<dir> overrides the directory.
+# per STACK_PROFILE <project>/build_parallel (debug),
+# <project>/build_parallel_opt (opt) or <project>/build_parallel_cuda
+# (cuda), so the parallel stacks' builds live side by side. PROJECT_BUILD_DIR=<dir> overrides the directory.
 # build_adgia.sh and build_elasticity.sh are thin wrappers that pick the
 # project, and build_*_serial.sh / build_*_parallel.sh also pick the mode.
 
@@ -213,6 +213,22 @@ if [[ -n $MESH_SCALE ]]; then
     PYTHON_ARGS+=(-DMESHES_SCALE="$MESH_SCALE")
 fi
 
+# The cuda profile. CMAKE_NO_SYSTEM_FROM_IMPORTED: MFEM's include
+# directories (the CUDA hypre's among them) as -I, not -isystem. The MPI
+# wrapper adds -I<PETSc install>/include, where PETSc's own hypre headers
+# are, and the compiler searches -I before -isystem: without this the
+# project is compiled against the wrong HYPRE_config.h and takes hypre to
+# be on the host.
+GPU_ARGS=()
+if [[ $MODE == parallel && $STACK_PROFILE == cuda ]]; then
+    GPU_ARGS=(
+        -DCMAKE_NO_SYSTEM_FROM_IMPORTED=ON
+        -DCMAKE_CUDA_COMPILER="$CUDA_DIR/bin/nvcc"
+        -DCUDAToolkit_ROOT="$CUDA_DIR"
+    )
+    export PATH=$CUDA_DIR/bin:$PATH CUDA_HOME=$CUDA_DIR CUDACXX=$CUDA_DIR/bin/nvcc
+fi
+
 CMAKE_ARGS=(
     -S "$PROJECT_DIR" -B "$BUILD_DIR"
     -DCMAKE_C_COMPILER="$C_COMPILER"
@@ -226,6 +242,7 @@ CMAKE_ARGS=(
     -DBUILD_DOCS="$BUILD_DOCS"
     -DGENERATE_MESHES="$GENERATE_MESHES"
     "${PYTHON_ARGS[@]}"
+    "${GPU_ARGS[@]}"
     "${EXTRA_ARGS[@]}"
 )
 

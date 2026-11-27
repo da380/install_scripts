@@ -62,7 +62,7 @@ command — and exit without building anything. `petsc-configure.py -n`
 likewise prints the configure options and exits; without `-n` it prints
 them before configuring.
 
-## Build profiles: `STACK_PROFILE=debug|opt`
+## Build profiles: `STACK_PROFILE=debug|opt` (and `cuda`, below)
 
 The parallel stack (PETSc's MPICH + hypre + metis/parmetis, and the
 parallel MFEM on top) comes in two profiles, side by side:
@@ -97,6 +97,67 @@ build goes to `<project>/build_parallel/` (debug) or
 PETSc; the serial build (`build_serial/`) is shared. Set
 `PROJECT_BUILD_DIR=<dir>` to build somewhere else.
 
+## GPU builds: `STACK_PROFILE=cuda`
+
+A third profile, beside `debug` and `opt`, for an MFEM that runs on an
+NVIDIA card. It reuses the `opt` PETSc install for MPI and metis, and
+adds a hypre of its own, since PETSc's is a host build:
+
+| | `cuda` |
+|---|---|
+| MPI, metis | the `opt` PETSc install, `$DEV/petsc-opt-install` |
+| hypre | built for CUDA by `build_hypre_cuda.sh`, in `$DEV/hypre-cuda-install` (source `$DEV/hypre`, cloned at `$HYPRE_CUDA_VERSION`) |
+| parallel MFEM | `MFEM_USE_CUDA`, `$DEV/mfem_parallel_cuda_build` |
+| projects | `<project>/build_parallel_cuda/` |
+
+```sh
+export STACK_PROFILE=cuda CUDA_DIR=/usr/local/cuda-12.6
+./build_hypre_cuda.sh -j 16
+./build_mfem.sh parallel -j 16
+./build_adgia.sh parallel -j 16
+```
+
+- `CUDA_DIR` is the toolkit to build with (default `/usr/local/cuda`).
+  It need not be the newest installed: hypre has to compile against it,
+  and hypre 3.2.0 does with CUDA 12.6 and does not with 13.5.
+- `CUDA_ARCH` is the card's compute capability (`sm_86`, ...); it is
+  asked of `nvidia-smi` when unset.
+- A CUDA build of MFEM still runs on the host: the device is chosen at
+  run time (`cpu`, `cuda`), and hypre follows it. So the projects' whole
+  test suites run on this stack as on the others.
+- The MFEM build for CUDA is slow (about 40 minutes at `-j 16`), the
+  CUDA compiler being slow on MFEM's templated kernels.
+- `build_project.sh` configures the projects with
+  `CMAKE_NO_SYSTEM_FROM_IMPORTED=ON` under this profile. The MPI wrapper
+  adds `-I<PETSc install>/include`, where PETSc's host hypre headers
+  are, and a compiler searches `-I` before `-isystem`; without the
+  setting a project is compiled against the wrong `HYPRE_config.h`,
+  takes hypre to be on the host, and solves slowly with no error.
+- Run-time: the CUDA libraries have to be found, e.g.
+  `export LD_LIBRARY_PATH=$CUDA_DIR/lib64:$LD_LIBRARY_PATH`.
+
+## libCEED: `USE_CEED=1`
+
+Optional, with any profile. libCEED applies finite-element operators
+with no matrix, on tensor-product and simplex elements, with backends
+tuned for hosts and for GPUs; AdGIA uses it, when MFEM has it, for its
+partial-assembly operators.
+
+```sh
+./build_libceed.sh -j 16          # --cuda for its GPU backends
+                                  # (the default under STACK_PROFILE=cuda)
+USE_CEED=1 ./build_mfem.sh parallel -j 16
+```
+
+`build_libceed.sh` clones libCEED to `$CEED_DIR` (default
+`$DEV/libCEED`) and builds it there, in its own tree; `USE_CEED=1`
+makes `build_mfem.sh` configure MFEM with `MFEM_USE_CEED` against it,
+and the projects pick that up from MFEM. A libCEED with CUDA backends
+needs the CUDA runtime wherever it is loaded, host builds included, so
+for a host-only stack build it with `--no-cuda`. Run-time: `libceed.so`
+has to be found, e.g. `export LD_LIBRARY_PATH=$CEED_DIR/lib:$LD_LIBRARY_PATH`,
+and the device is chosen as `ceed-cpu` or `ceed-cuda:/gpu/cuda/gen`.
+
 ## An old system CMake: `install_cmake.sh`
 
 AdGIA needs CMake ≥ 3.26. Where the system CMake is older and cannot be
@@ -118,7 +179,9 @@ export MPICC=mpicc MPICXX=mpicxx   # e.g. use the cluster's MPI instead
 ```
 
 Overridables: `DEV`, `STACK_PROFILE`, `PETSC_INSTALL`, `PETSC_ARCH`, `SERIAL_CC`, `SERIAL_CXX`,
-`MPICC`, `MPICXX`, `MFEM_SERIAL_BUILD`, `MFEM_PARALLEL_BUILD`.
+`MPICC`, `MPICXX`, `MFEM_SERIAL_BUILD`, `MFEM_PARALLEL_BUILD`; for GPU
+builds `CUDA_DIR`, `CUDA_ARCH`, `HYPRE_CUDA_SOURCE`, `HYPRE_CUDA_VERSION`,
+`HYPRE_CUDA_INSTALL`; for libCEED `USE_CEED`, `CEED_DIR`.
 `petsc-configure.py` honours `DEV`, `PETSC_INSTALL` and
 `PETSC_EXTRA_OPTIONS` too. For persistent per-machine settings, use
 `local.env` (next section).

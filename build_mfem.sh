@@ -9,7 +9,9 @@
 # when $DEV/glvis exists. The parallel build uses the MPI wrappers from
 # the PETSc install together with its hypre and metis; MFEM's own PETSc
 # interface is not enabled (PETSc is used purely as a dependency
-# provider here).
+# provider here). With STACK_PROFILE=cuda the parallel build is for CUDA,
+# on the hypre of build_hypre_cuda.sh; with USE_CEED=1 either build has
+# libCEED (README: "GPU builds", "libCEED").
 # The patches in patches/mfem are applied to the source first.
 # mfem_serial.sh and mfem_parallel.sh are thin wrappers that pick the mode.
 
@@ -107,6 +109,40 @@ if [[ -z $BUILD_TYPE ]]; then
     if [[ $MODE == parallel ]]; then BUILD_TYPE=$STACK_BUILD_TYPE; else BUILD_TYPE=Release; fi
 fi
 
+# The cuda profile: MFEM for CUDA on the CUDA hypre; MPI and metis still
+# from the PETSc install. The CUDA compiler is CUDA_DIR's.
+GPU_SUMMARY=
+if [[ $MODE == parallel && $STACK_PROFILE == cuda ]]; then
+    MODE_ARGS=(
+        -DCMAKE_C_COMPILER="$MPICC"
+        -DCMAKE_CXX_COMPILER="$MPICXX"
+        -DMFEM_USE_MPI=ON
+        -DMFEM_USE_PETSC=OFF
+        -DHYPRE_DIR="$HYPRE_CUDA_INSTALL"
+        -DMETIS_DIR="$PETSC_INSTALL"
+        -DMFEM_USE_CUDA=YES
+        -DCUDA_ARCH="$CUDA_ARCH"
+        -DCMAKE_CUDA_COMPILER="$CUDA_DIR/bin/nvcc"
+        -DCMAKE_CUDA_HOST_COMPILER="$MPICXX"
+        -DCUDAToolkit_ROOT="$CUDA_DIR"
+    )
+    export PATH=$CUDA_DIR/bin:$PATH CUDA_HOME=$CUDA_DIR CUDACXX=$CUDA_DIR/bin/nvcc
+    GPU_SUMMARY=" cuda: $CUDA_DIR ($CUDA_ARCH), hypre $HYPRE_CUDA_INSTALL"
+    if [[ $DRY_RUN -eq 0 && ! -f $HYPRE_CUDA_INSTALL/include/HYPRE_config.h ]]; then
+        echo "error: no CUDA hypre at $HYPRE_CUDA_INSTALL (run build_hypre_cuda.sh first)" >&2
+        exit 1
+    fi
+fi
+# libCEED, any mode, when asked for.
+if [[ $USE_CEED -eq 1 ]]; then
+    MODE_ARGS+=(-DMFEM_USE_CEED=YES -DCEED_DIR="$CEED_DIR")
+    GPU_SUMMARY+=" libCEED: $CEED_DIR"
+    if [[ $DRY_RUN -eq 0 && ! -f $CEED_DIR/include/ceed.h ]]; then
+        echo "error: no libCEED at $CEED_DIR (run build_libceed.sh first)" >&2
+        exit 1
+    fi
+fi
+
 if [[ $DRY_RUN -eq 0 ]]; then
     if [[ ! -d $DEV/mfem ]]; then
         echo "error: no MFEM source at $DEV/mfem (clone it there first)" >&2
@@ -132,6 +168,7 @@ echo " MFEM ($MODE, $BUILD_TYPE)"
 echo " jobs $NJOBS | examples $BUILD_EXAMPLES | miniapps $BUILD_MINIAPPS | tests $BUILD_TESTS$(
     [[ $MODE == serial ]] && echo " | glvis $BUILD_GLVIS")"
 echo " compilers: $SHOW_CC / $SHOW_CXX"
+[[ -n $GPU_SUMMARY ]] && echo "$GPU_SUMMARY"
 echo " source: $DEV/mfem"
 echo " build dir: $BUILD_DIR$( [[ $KEEP -eq 1 ]] && echo ' (kept)' || echo ' (fresh)')"
 echo "========================================================"

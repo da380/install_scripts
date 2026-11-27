@@ -34,25 +34,40 @@ unset _common_dir
 #          ch3:nemesis device (shared memory on a node); MFEM and the
 #          projects are CMake Release. Use for benchmarking and
 #          production runs.
+##   cuda   The opt profile's PETSc install (for its MPI and metis) with a
+#          hypre of its own built for CUDA (build_hypre_cuda.sh), a
+#          parallel MFEM with MFEM_USE_CUDA on that hypre, and the
+#          projects against it; all CMake Release. See "GPU builds" in
+#          the README.
 #
-# The two profiles live side by side: debug keeps the historical paths
+# The profiles live side by side: debug keeps the historical paths
 # (petsc-install, mfem_parallel_build, <project>/build_parallel); opt uses
-# petsc-opt-install, mfem_parallel_opt_build and <project>/build_parallel_opt.
+# petsc-opt-install, mfem_parallel_opt_build and <project>/build_parallel_opt;
+# cuda uses hypre-cuda-install, mfem_parallel_cuda_build and
+# <project>/build_parallel_cuda.
 # The serial MFEM and the projects' serial builds do not depend on PETSc
 # and are shared.
 : "${STACK_PROFILE:=debug}"
+# _petsc_profile: the profile whose PETSc install provides MPI and metis
+# (cuda borrows opt's).
 case $STACK_PROFILE in
-    debug) _stack_suffix= ;;
-    opt)   _stack_suffix=_opt ;;
-    *) echo "error: STACK_PROFILE must be 'debug' or 'opt', got '$STACK_PROFILE'" >&2
+    debug) _stack_suffix=;      _petsc_profile=debug ;;
+    opt)   _stack_suffix=_opt;  _petsc_profile=opt ;;
+    cuda)  _stack_suffix=_cuda; _petsc_profile=opt ;;
+    *) echo "error: STACK_PROFILE must be 'debug', 'opt' or 'cuda', got '$STACK_PROFILE'" >&2
        return 1 2>/dev/null || exit 1 ;;
 esac
 
 # PETSc prefix install; also provides MPI, hypre and metis for the
-# parallel MFEM build.
-: "${PETSC_INSTALL:=$DEV/petsc${_stack_suffix//_/-}-install}"
-# PETSc build arch inside the source tree, one per profile.
-: "${PETSC_ARCH:=arch-$STACK_PROFILE}"
+# parallel MFEM build (the cuda profile takes MPI and metis from it and
+# hypre from HYPRE_CUDA_INSTALL).
+case $_petsc_profile in
+    debug) : "${PETSC_INSTALL:=$DEV/petsc-install}" ;;
+    opt)   : "${PETSC_INSTALL:=$DEV/petsc-opt-install}" ;;
+esac
+# PETSc build arch inside the source tree, one per PETSc profile.
+: "${PETSC_ARCH:=arch-$_petsc_profile}"
+unset _petsc_profile
 
 # Compilers. On a machine with its own MPI (e.g. a cluster) override
 # MPICC/MPICXX with the system wrappers.
@@ -66,16 +81,42 @@ esac
 case $STACK_PROFILE in
     debug) STACK_BUILD_TYPE=Debug ;;
     opt)   STACK_BUILD_TYPE=Release ;;
+    cuda)  STACK_BUILD_TYPE=Release ;;
 esac
 
 # Suffix of the profile's parallel project build directory
-# (build_project.sh): "" for debug, "_opt" for opt.
+# (build_project.sh): "" for debug, "_opt" for opt, "_cuda" for cuda.
 STACK_BUILD_SUFFIX=$_stack_suffix
 
 # MFEM build trees that the downstream projects compile against.
 : "${MFEM_SERIAL_BUILD:=$DEV/mfem_serial_build}"
 : "${MFEM_PARALLEL_BUILD:=$DEV/mfem_parallel${_stack_suffix}_build}"
 unset _stack_suffix
+
+# GPU builds (STACK_PROFILE=cuda; README, "GPU builds").
+#   CUDA_DIR            the CUDA toolkit to build with. Not always the
+#                       newest installed: hypre has to compile against it.
+#   CUDA_ARCH           the card's compute capability as sm_XY; asked of
+#                       nvidia-smi when unset.
+#   HYPRE_CUDA_SOURCE   hypre's source (build_hypre_cuda.sh clones it).
+#   HYPRE_CUDA_VERSION  the tag it clones.
+#   HYPRE_CUDA_INSTALL  where the CUDA hypre is installed.
+: "${CUDA_DIR:=/usr/local/cuda}"
+if [[ -z ${CUDA_ARCH:-} ]]; then
+    _cap=$(nvidia-smi --query-gpu=compute_cap --format=csv,noheader 2>/dev/null | head -1)
+    CUDA_ARCH=sm_${_cap//./}
+    [[ $CUDA_ARCH == sm_ ]] && CUDA_ARCH=sm_70
+    unset _cap
+fi
+: "${HYPRE_CUDA_SOURCE:=$DEV/hypre}"
+: "${HYPRE_CUDA_VERSION:=v3.2.0}"
+: "${HYPRE_CUDA_INSTALL:=$DEV/hypre-cuda-install}"
+
+# libCEED (optional, any profile; README, "libCEED"). USE_CEED=1 builds
+# MFEM with MFEM_USE_CEED against the libCEED at CEED_DIR
+# (build_libceed.sh builds it there, in its own tree).
+: "${USE_CEED:=0}"
+: "${CEED_DIR:=$DEV/libCEED}"
 
 # The Python for the project's poetry environment (the root project,
 # AdGIA's layout). Poetry needs >= 3.12 and does not pick a newer
