@@ -20,9 +20,13 @@ sudo apt install -y \
     autoconf \
     libtool \
     doxygen \
+    libnetcdf-dev \
     gfortran \
     clangd \
     clang-format
+
+# libnetcdf-dev: Calidore reads its Earth models through planetmodel's
+# C++ library, which needs netCDF-C.
 
 # GCC 14 is available on 24.04 but nothing in these scripts uses it
 # (the builds use the default gcc/g++, GCC 13). Uncomment if needed.

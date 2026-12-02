@@ -11,7 +11,8 @@
 # interface is not enabled (PETSc is used purely as a dependency
 # provider here). With STACK_PROFILE=cuda the parallel build is for CUDA,
 # on the hypre of build_hypre_cuda.sh; with USE_CEED=1 either build has
-# libCEED (README: "GPU builds", "libCEED").
+# libCEED; with USE_SUNDIALS=1 the parallel build has SUNDIALS, in a
+# build tree of its own (README: "GPU builds", "libCEED", "SUNDIALS").
 # The patches in patches/mfem are applied to the source first.
 # mfem_serial.sh and mfem_parallel.sh are thin wrappers that pick the mode.
 
@@ -42,6 +43,8 @@ GLVis is built in serial mode when \$DEV/glvis exists):
 
 Paths and compilers come from common.sh and can be overridden from the
 environment or local.env (DEV, PETSC_INSTALL, MPICC, MPICXX, ...).
+Optional dependencies are switched on there too: STACK_PROFILE=cuda,
+USE_CEED=1, USE_SUNDIALS=1 (README, "Optional dependencies").
 
 Anything after -- is passed to cmake unchanged.
 USAGE
@@ -130,6 +133,15 @@ if [[ $MODE == parallel && $STACK_PROFILE == cuda ]]; then
     GPU_SUMMARY=" cuda: $CUDA_DIR ($CUDA_ARCH), hypre $HYPRE_CUDA_INSTALL"
     if [[ $DRY_RUN -eq 0 && ! -f $HYPRE_CUDA_INSTALL/include/HYPRE_config.h ]]; then
         echo "error: no CUDA hypre at $HYPRE_CUDA_INSTALL (run build_hypre_cuda.sh first)" >&2
+        exit 1
+    fi
+fi
+# SUNDIALS, the parallel build, when asked for.
+if [[ $MODE == parallel && $USE_SUNDIALS -eq 1 ]]; then
+    MODE_ARGS+=(-DMFEM_USE_SUNDIALS=YES -DSUNDIALS_DIR="$SUNDIALS_INSTALL")
+    GPU_SUMMARY+=" SUNDIALS: $SUNDIALS_INSTALL"
+    if [[ $DRY_RUN -eq 0 && ! -f $SUNDIALS_INSTALL/include/cvodes/cvodes.h ]]; then
+        echo "error: no SUNDIALS at $SUNDIALS_INSTALL (run build_sundials.sh first)" >&2
         exit 1
     fi
 fi

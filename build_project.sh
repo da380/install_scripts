@@ -1,6 +1,6 @@
 #!/bin/bash
 #
-# Configure and build an MFEM-based project (AdGIA, mfemElasticity)
+# Configure and build an MFEM-based project (Calidore, mfemElasticity)
 # against a serial or a parallel MFEM.
 #
 #   build_project.sh <project> serial   [options] [-- extra cmake args]
@@ -14,7 +14,7 @@
 # per STACK_PROFILE <project>/build_parallel (debug),
 # <project>/build_parallel_opt (opt) or <project>/build_parallel_cuda
 # (cuda), so the parallel stacks' builds live side by side. PROJECT_BUILD_DIR=<dir> overrides the directory.
-# build_adgia.sh and build_elasticity.sh are thin wrappers that pick the
+# build_calidore.sh and build_elasticity.sh are thin wrappers that pick the
 # project, and build_*_serial.sh / build_*_parallel.sh also pick the mode.
 
 set -euo pipefail
@@ -45,13 +45,13 @@ for the parallel build — they are MPI-only — and off for the serial one):
                       configuring
       --no-meshes     do not generate the gmsh meshes (GENERATE_MESHES=OFF)
   -s, --mesh-scale X  factor on every generated mesh's element sizes
-                      (smaller is finer; AdGIA only, MESHES_SCALE=X)
+                      (smaller is finer; Calidore only, MESHES_SCALE=X)
   -n, --dry-run       print the resolved configuration and the cmake
                       command, build nothing
   -h, --help          this message
 
 The project's poetry environment (one root project covering meshes,
-benchmarks and earth_data, AdGIA's layout) is discovered here and passed
+benchmarks and earth_data, Calidore's layout) is discovered here and passed
 to CMake (MESHES_PYTHON, BENCHMARKS_PYTHON, EARTH_DATA_PYTHON; the extra
 cmake args override), so no venv is created inside the build tree and
 CMake needs no poetry of its own. --poetry-install makes or updates it
@@ -167,7 +167,7 @@ if [[ -n $MESH_SCALE && $GENERATE_MESHES == OFF ]]; then
 fi
 
 # The poetry environment of the project's Python tooling: one project
-# at the repository root (AdGIA's layout). --poetry-install makes or
+# at the repository root (Calidore's layout). --poetry-install makes or
 # updates it with $POETRY_PYTHON; the configure below is then pointed at
 # it, so CMake needs no poetry of its own. Without the environment, mesh
 # generation makes a venv inside the build directory, and the benchmark
@@ -207,7 +207,7 @@ if [[ -f $PROJECT_DIR/pyproject.toml ]]; then
 else
     PY_SUMMARY="(no root pyproject.toml; left to the project's CMake)"
 fi
-# MESHES_SCALE exists only in AdGIA's CMake; pass it only when asked for,
+# MESHES_SCALE exists only in Calidore's CMake; pass it only when asked for,
 # so the other projects see no unused-variable warning.
 if [[ -n $MESH_SCALE ]]; then
     PYTHON_ARGS+=(-DMESHES_SCALE="$MESH_SCALE")
@@ -227,6 +227,14 @@ if [[ $MODE == parallel && $STACK_PROFILE == cuda ]]; then
         -DCUDAToolkit_ROOT="$CUDA_DIR"
     )
     export PATH=$CUDA_DIR/bin:$PATH CUDA_HOME=$CUDA_DIR CUDACXX=$CUDA_DIR/bin/nvcc
+fi
+
+# The opt profile is for this machine (PETSc and hypre are built with
+# -march=native): a project that has kernels of its own to compile the
+# same way (Calidore's CALIDORE_NATIVE_KERNELS) is asked to.
+if [[ $MODE == parallel && $STACK_PROFILE == opt ]] \
+        && grep -qs CALIDORE_NATIVE_KERNELS "$PROJECT_DIR/src/CMakeLists.txt"; then
+    GPU_ARGS+=(-DCALIDORE_NATIVE_KERNELS=ON)
 fi
 
 CMAKE_ARGS=(

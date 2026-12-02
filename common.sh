@@ -76,6 +76,19 @@ unset _petsc_profile
 : "${MPICC:=$PETSC_INSTALL/bin/mpicc}"
 : "${MPICXX:=$PETSC_INSTALL/bin/mpic++}"
 
+# SUNDIALS (optional, the parallel builds of any profile; README,
+# "SUNDIALS"). USE_SUNDIALS=1 builds the parallel MFEM with
+# MFEM_USE_SUNDIALS against the install at SUNDIALS_INSTALL
+# (build_sundials.sh makes it), in build trees of its own beside the
+# plain ones: mfem_parallel<profile>_sundials_build and
+# <project>/build_parallel<profile>_sundials.
+: "${USE_SUNDIALS:=0}"
+: "${SUNDIALS_SOURCE:=$DEV/sundials}"
+: "${SUNDIALS_VERSION:=v7.9.0}"
+: "${SUNDIALS_BUILD:=$DEV/sundials-build}"
+: "${SUNDIALS_INSTALL:=$DEV/sundials-install}"
+[[ $USE_SUNDIALS -eq 1 ]] && _stack_suffix+=_sundials
+
 # CMake build type of the profile's parallel MFEM and project builds
 # (build_mfem.sh, build_project.sh; -g / --release override).
 case $STACK_PROFILE in
@@ -85,8 +98,20 @@ case $STACK_PROFILE in
 esac
 
 # Suffix of the profile's parallel project build directory
-# (build_project.sh): "" for debug, "_opt" for opt, "_cuda" for cuda.
+# (build_project.sh): "" for debug, "_opt" for opt, "_cuda" for cuda,
+# each followed by "_sundials" under USE_SUNDIALS=1.
 STACK_BUILD_SUFFIX=$_stack_suffix
+
+# Sources that install_calidore.sh clones when they are absent: where
+# from, and at which tag or branch (empty: the default branch).
+: "${PETSC_REPO:=https://gitlab.com/petsc/petsc.git}"
+: "${PETSC_VERSION:=v3.26.0}"
+: "${MFEM_REPO:=https://github.com/mfem/mfem.git}"
+: "${MFEM_VERSION:=v4.10}"
+: "${GLVIS_REPO:=https://github.com/GLVis/glvis.git}"
+: "${GLVIS_VERSION:=v4.4}"
+: "${CALIDORE_REPO:=https://github.com/da380/Calidore.git}"
+: "${CALIDORE_VERSION:=}"
 
 # MFEM build trees that the downstream projects compile against.
 : "${MFEM_SERIAL_BUILD:=$DEV/mfem_serial_build}"
@@ -119,7 +144,7 @@ fi
 : "${CEED_DIR:=$DEV/libCEED}"
 
 # The Python for the project's poetry environment (the root project,
-# AdGIA's layout). Poetry needs >= 3.12 and does not pick a newer
+# Calidore's layout). Poetry needs >= 3.12 and does not pick a newer
 # interpreter by itself: on a machine whose python3 is older, set
 # POETRY_PYTHON=python3.12 (or a full path) here or in local.env.
 : "${POETRY_PYTHON:=python3}"

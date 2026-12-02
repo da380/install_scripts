@@ -1,7 +1,7 @@
 # install_scripts
 
 Scripts for setting up a dev machine and building the numerical stack
-(PETSc-provided dependencies → MFEM → AdGIA / mfemElasticity), plus a
+(PETSc-provided dependencies → MFEM → Calidore / mfemElasticity), plus a
 couple of laptop-specific extras.
 
 ## Layout assumptions
@@ -18,7 +18,7 @@ $DEV/
   glvis/                 GLVis source (optional)
   glvis_build/           GLVis build tree
   gmsh/                  Gmsh source (optional)
-  AdGIA/                 project source; builds in build_serial/, build_parallel/ (debug), build_parallel_opt/ (opt)
+  Calidore/              project source; builds in build_serial/, build_parallel/ (debug), build_parallel_opt/ (opt)
   mfemElasticity/        project source; builds likewise
 ```
 
@@ -32,31 +32,53 @@ $DEV/
    (or the `mfem_serial.sh` / `mfem_parallel.sh` wrappers). The serial
    build also builds GLVis when `$DEV/glvis` exists.
 4. `./gmsh_setup.sh` — Gmsh from source with OCC/FLTK (optional).
-5. Projects: `./build_adgia_serial.sh`, `./build_adgia_parallel.sh`,
+   Optional dependencies (SUNDIALS, libCEED, CUDA) come before this
+   step: see "Optional dependencies" below.
+5. Projects: `./build_calidore_serial.sh`, `./build_calidore_parallel.sh`,
    `./build_elasticity_serial.sh`, `./build_elasticity_parallel.sh`
    (all thin wrappers around `build_project.sh`; `-h` shows the options).
 
-### One-shot: `build_all.sh`
+### One-shot: `install_calidore.sh`
 
-Steps 2–3–5 for the common AdGIA workflow are wrapped in one script:
+Everything Calidore needs, then Calidore, from one command: it clones
+the sources that are missing, gets a recent CMake if the system's is too
+old, and then runs the scripts above in order.
 
 ```sh
-./build_all.sh            # PETSc → serial MFEM (+GLVis) → parallel MFEM
-                          #       → serial AdGIA → parallel AdGIA
-./build_all.sh --skip-petsc   # reuse an existing PETSc install
-./build_all.sh -n             # dry run: show the plan, build nothing
+./install_calidore.sh --profile opt -p         # PETSc -> MFEM -> Calidore, serial
+                                               # and parallel, with the Python tooling
+./install_calidore.sh --profile opt --sundials --ceed -r
+./install_calidore.sh --profile cuda --ceed --reuse   # the GPU stack beside it
+./install_calidore.sh --serial-only --prefix ~/calidore
+./install_calidore.sh -n ...                   # the plan, nothing built
 ```
 
-It assumes the sources are already cloned under `$DEV` (`petsc/`,
-`mfem/`, `glvis/` optional, `AdGIA/`) and checks all of them before
-starting, so a missing source is not discovered an hour into the PETSc
-build. `--skip-mfem` / `--skip-adgia` skip the other stages;
-mfemElasticity is not included.
+| Option | Effect |
+|---|---|
+| `--profile debug\|opt\|cuda` | the parallel stack (`STACK_PROFILE`); `cuda` builds the opt PETSc, hypre for CUDA, and MFEM and Calidore on it |
+| `--sundials`, `--ceed` | with SUNDIALS, with libCEED (`USE_SUNDIALS=1`, `USE_CEED=1`) |
+| `--glvis` | clone GLVis too (built with the serial MFEM when its source is there) |
+| `--serial-only`, `--parallel-only` | one of the two builds only; `--serial-only` needs no PETSc |
+| `--mfem-extras` | MFEM's examples, miniapps and unit tests too (left out by default) |
+| `--apt` | run `apt_setup.sh` first (sudo) |
+| `-p`, `--poetry` | make or update Calidore's poetry environment |
+| `-r`, `--run-tests` | run Calidore's tests after each of its builds |
+| `--prefix DIR` | `cmake --install` Calidore there |
+| `--reuse` | skip a dependency already built or installed; build Calidore incrementally |
+| `--skip-petsc`, `--skip-mfem`, `--skip-calidore` | leave a layer out |
+
+Sources are cloned under `$DEV` at the versions in `common.sh`
+(`PETSC_VERSION`, `MFEM_VERSION`, `CALIDORE_VERSION`, ...; SUNDIALS,
+libCEED and hypre by their own scripts); a source directory that is
+there is used as it is and never updated. The plan is printed first and
+what can be known to be missing (a compiler, `nvcc`, poetry) stops the
+run before anything is built. Without `--reuse` every stage is built
+afresh, PETSc included. mfemElasticity is not built by it.
 
 ### Seeing what a script will do
 
 `build_mfem.sh`, `build_project.sh` (and its wrappers) and
-`build_all.sh` all take `-n` / `--dry-run`: they print the resolved
+`install_calidore.sh` all take `-n` / `--dry-run`: they print the resolved
 configuration — paths, compilers, option defaults, and the exact cmake
 command — and exit without building anything. `petsc-configure.py -n`
 likewise prints the configure options and exits; without `-n` it prints
@@ -82,7 +104,7 @@ benchmarks and timings, `debug` for gdb/valgrind through MPI and hypre.
 Select it with `export STACK_PROFILE=opt` (shell or `local.env`; a
 `local.env` default written as `export STACK_PROFILE=${STACK_PROFILE:-opt}`
 still lets a single command choose, e.g. `STACK_PROFILE=debug
-./build_adgia.sh parallel`); `petsc-configure.py` also takes `--opt` /
+./build_calidore.sh parallel`); `petsc-configure.py` also takes `--opt` /
 `--debug`. The serial MFEM does not depend on PETSc and is shared.
 
 The profile also sets the CMake build type of the parallel MFEM and the
@@ -91,11 +113,39 @@ assertions on), Release for `opt`; `-g` / `--release` on
 `build_mfem.sh` and `build_*.sh` override it. The shared serial builds
 default to Release.
 
+Under `opt` Calidore's parallel build is also configured with
+`-DCALIDORE_NATIVE_KERNELS=ON`: its matrix-free kernels are then compiled
+for this machine, like PETSc and hypre, and are two to three times
+faster on tetrahedra.
+
 The two profiles' project builds live side by side too: the parallel
 build goes to `<project>/build_parallel/` (debug) or
 `<project>/build_parallel_opt/` (opt), each against its own MFEM and
 PETSc; the serial build (`build_serial/`) is shared. Set
 `PROJECT_BUILD_DIR=<dir>` to build somewhere else.
+
+## Optional dependencies
+
+Calidore needs none of these; each adds something, and each is switched
+on by a variable in the environment or `local.env`, read by every build
+script:
+
+| Switch | Adds | Built by | What Calidore gains |
+|---|---|---|---|
+| `STACK_PROFILE=opt` | an optimised PETSc/MPICH/hypre | `petsc-configure.py --opt` | timings worth having; its kernels compiled for this machine (`CALIDORE_NATIVE_KERNELS`) |
+| `STACK_PROFILE=cuda` | hypre and MFEM for CUDA | `build_hypre_cuda.sh` | the devices `cuda` (and, with libCEED, `ceed-cuda`) |
+| `USE_CEED=1` | libCEED | `build_libceed.sh` | its forms applied as libCEED operators (`ceed-cpu`, `ceed-cuda`) |
+| `USE_SUNDIALS=1` | SUNDIALS (CVODES) | `build_sundials.sh` | the continuous adjoint by CVODES (`cvodes_adjoint.hpp`), a reference for the discrete ones |
+
+They combine: the order is always PETSc, then the dependency's own
+script, then `build_mfem.sh parallel`, then `build_calidore.sh parallel`,
+with the same variables set throughout. `-n` on any script shows what it
+would use. The sections below give the detail of each.
+
+System packages Calidore itself needs beyond MFEM's are in
+`apt_setup.sh`: netCDF-C (`libnetcdf-dev`) for the model files, Doxygen
+for the documentation. Its Python tooling is a poetry environment
+(`build_calidore.sh ... --poetry-install`, Notes below).
 
 ## GPU builds: `STACK_PROFILE=cuda`
 
@@ -114,7 +164,7 @@ adds a hypre of its own, since PETSc's is a host build:
 export STACK_PROFILE=cuda CUDA_DIR=/usr/local/cuda-12.6
 ./build_hypre_cuda.sh -j 16
 ./build_mfem.sh parallel -j 16
-./build_adgia.sh parallel -j 16
+./build_calidore.sh parallel -j 16
 ```
 
 - `CUDA_DIR` is the toolkit to build with (default `/usr/local/cuda`).
@@ -140,7 +190,7 @@ export STACK_PROFILE=cuda CUDA_DIR=/usr/local/cuda-12.6
 
 Optional, with any profile. libCEED applies finite-element operators
 with no matrix, on tensor-product and simplex elements, with backends
-tuned for hosts and for GPUs; AdGIA uses it, when MFEM has it, for its
+tuned for hosts and for GPUs; Calidore uses it, when MFEM has it, for its
 partial-assembly operators.
 
 ```sh
@@ -158,9 +208,33 @@ for a host-only stack build it with `--no-cuda`. Run-time: `libceed.so`
 has to be found, e.g. `export LD_LIBRARY_PATH=$CEED_DIR/lib:$LD_LIBRARY_PATH`,
 and the device is chosen as `ceed-cpu` or `ceed-cuda:/gpu/cuda/gen`.
 
+## SUNDIALS: `USE_SUNDIALS=1`
+
+Optional, for the parallel builds of any profile. Calidore uses it, when
+MFEM has it, for the continuous adjoint integrated by CVODES; without
+it that class is left out and its test says so.
+
+```sh
+export USE_SUNDIALS=1
+./build_sundials.sh -j 16
+./build_mfem.sh parallel -j 16        # -> $DEV/mfem_parallel_opt_sundials_build
+./build_calidore.sh parallel -j 16    # -> Calidore/build_parallel_opt_sundials
+```
+
+`build_sundials.sh` clones SUNDIALS at `$SUNDIALS_VERSION` to
+`$SUNDIALS_SOURCE` (default `$DEV/sundials`), builds it in
+`$SUNDIALS_BUILD` with the stack's MPI wrapper and installs it to
+`$SUNDIALS_INSTALL` (default `$DEV/sundials-install`). Unlike libCEED,
+the switch gives MFEM and the projects build trees of their own, named
+with `_sundials` after the profile's suffix, so the plain builds stay as
+they are and the two can be compared. The serial builds are not
+affected. One SUNDIALS install serves the profiles that share an MPI
+(`opt` and `cuda`); the `debug` profile has another MPICH and needs its
+own (`SUNDIALS_BUILD`, `SUNDIALS_INSTALL`).
+
 ## An old system CMake: `install_cmake.sh`
 
-AdGIA needs CMake ≥ 3.26. Where the system CMake is older and cannot be
+Calidore needs CMake ≥ 3.26. Where the system CMake is older and cannot be
 upgraded, `./install_cmake.sh` puts a recent CMake and Ninja (pip
 wheels) in a venv at `$DEV/tools/cmake-venv`; `common.sh` then puts its
 `bin/` first on the PATH of every build script automatically. For an
@@ -181,7 +255,9 @@ export MPICC=mpicc MPICXX=mpicxx   # e.g. use the cluster's MPI instead
 Overridables: `DEV`, `STACK_PROFILE`, `PETSC_INSTALL`, `PETSC_ARCH`, `SERIAL_CC`, `SERIAL_CXX`,
 `MPICC`, `MPICXX`, `MFEM_SERIAL_BUILD`, `MFEM_PARALLEL_BUILD`; for GPU
 builds `CUDA_DIR`, `CUDA_ARCH`, `HYPRE_CUDA_SOURCE`, `HYPRE_CUDA_VERSION`,
-`HYPRE_CUDA_INSTALL`; for libCEED `USE_CEED`, `CEED_DIR`.
+`HYPRE_CUDA_INSTALL`; for libCEED `USE_CEED`, `CEED_DIR`; for SUNDIALS
+`USE_SUNDIALS`, `SUNDIALS_SOURCE`, `SUNDIALS_VERSION`, `SUNDIALS_BUILD`,
+`SUNDIALS_INSTALL`.
 `petsc-configure.py` honours `DEV`, `PETSC_INSTALL` and
 `PETSC_EXTRA_OPTIONS` too. For persistent per-machine settings, use
 `local.env` (next section).
@@ -204,7 +280,7 @@ builds `CUDA_DIR`, `CUDA_ARCH`, `HYPRE_CUDA_SOURCE`, `HYPRE_CUDA_VERSION`,
   export PETSC_EXTRA_OPTIONS="--download-netcdf=1 --download-hdf5=1"
   ```
 
-  Put the export in `local.env` and `build_all.sh` picks it up
+  Put the export in `local.env` and `install_calidore.sh` picks it up
   automatically; when running `petsc-configure.py` by hand, export it
   in the shell (the script does not read `local.env` itself). Check
   with `petsc-configure.py -n`, which marks the extra options in the
@@ -242,25 +318,25 @@ How it works:
 - `petsc-configure.py` is Python and does not read `local.env` itself;
   it only sees `DEV`/`PETSC_INSTALL` already exported in the
   environment. Export them in the shell when running it by hand, or run
-  it via `build_all.sh`, which sources `local.env` and passes them on.
+  it via `install_calidore.sh`, which sources `local.env` and passes them on.
 - To check what a script will actually use, run it with `-n`/`--dry-run`
   (see above): it prints the resolved paths and compilers and exits.
 
 ## Notes
 
-- AdGIA requires MFEM >= 4.9 and its configure fails on anything older
+- Calidore requires MFEM >= 4.9 and its configure fails on anything older
   (v4.10 is its reference version), so keep the `$DEV/mfem` clone
   reasonably current.
-- AdGIA's Python tooling (`meshes/`, `benchmarks/`, `earth_data/`)
+- Calidore's Python tooling (`meshes/`, `benchmarks/`, `earth_data/`)
   shares one poetry environment, the project of the repository root;
   the build scripts discover it and pass it to CMake, and
-  `build_adgia_*.sh --poetry-install` makes or updates it first, with
+  `build_calidore_*.sh --poetry-install` makes or updates it first, with
   `$POETRY_PYTHON` (set `POETRY_PYTHON=python3.12` in `local.env` on a
   machine whose `python3` is older — poetry does not pick a newer
   interpreter by itself). Without the environment the benchmark and
   earth-data launchers fall back on `python3` and refuse to run. The
   resolution of the generated meshes can be changed with
-  `build_adgia_*.sh --mesh-scale X` (smaller is finer).
+  `build_calidore_*.sh --mesh-scale X` (smaller is finer).
 - PETSc is used purely as a dependency provider (MPI, hypre, metis,
   parmetis); the parallel MFEM build sets `MFEM_USE_PETSC=OFF`, so MFEM
   is not coupled to the PETSc version. Optional I/O packages (netcdf,

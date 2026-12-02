@@ -4,7 +4,7 @@
 # $DEV/tools/cmake-venv. common.sh puts its bin/ first on the PATH of
 # every build script when it exists, so nothing else needs changing.
 # For machines whose system CMake is older than a project requires
-# (AdGIA needs >= 3.26) and where the system one cannot be upgraded.
+# (Calidore needs >= 3.26) and where the system one cannot be upgraded.
 #
 #   install_cmake.sh [version spec]     default: 'cmake>=3.28,<4'
 #

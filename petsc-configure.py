@@ -19,15 +19,19 @@ import sys
 
 dev = os.environ.get('DEV', os.path.join(os.environ['HOME'], 'dev'))
 
-# Build profile, as in common.sh: 'debug' (the historical default) or
-# 'opt'. --opt / --debug on the command line override STACK_PROFILE.
+# Build profile, as in common.sh: 'debug' (the historical default),
+# 'opt', or 'cuda', which uses the opt PETSc (for its MPI and metis; its
+# hypre for CUDA is built apart, by build_hypre_cuda.sh). --opt / --debug
+# on the command line override STACK_PROFILE.
 profile = os.environ.get('STACK_PROFILE', 'debug')
 for flag, value in (('--opt', 'opt'), ('--debug', 'debug')):
   if flag in sys.argv:
     sys.argv.remove(flag)
     profile = value
-if profile not in ('debug', 'opt'):
-  sys.exit("error: STACK_PROFILE must be 'debug' or 'opt', got %r" % profile)
+if profile not in ('debug', 'opt', 'cuda'):
+  sys.exit("error: STACK_PROFILE must be 'debug', 'opt' or 'cuda', got %r" % profile)
+if profile == 'cuda':
+  profile = 'opt'
 
 default_install = 'petsc-install' if profile == 'debug' else 'petsc-opt-install'
 petsc_install = os.environ.get('PETSC_INSTALL', os.path.join(dev, default_install))
@@ -38,7 +42,7 @@ petsc_install = os.environ.get('PETSC_INSTALL', os.path.join(dev, default_instal
 #
 #   export PETSC_EXTRA_OPTIONS="--download-hdf5=1 --download-netcdf=1"
 #
-# build_all.sh passes the environment through, so this works there too.
+# install_calidore.sh passes the environment through, so this works there too.
 extra_options = shlex.split(os.environ.get('PETSC_EXTRA_OPTIONS', ''))
 
 configure_options = [
